@@ -79,9 +79,28 @@ const translations: Record<Language, Translations> = {
 };
 
 const App: React.FC = () => {
+  const activeSlug = resolveRealEstateSlug();
+  const storagePrefix = `t2_re_${activeSlug}`;
+
   // Detect Device Language
   const [language, setLanguage] = useState<Language>('ar');
-  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
+  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return Boolean((window as any).__TENANT_SSO_USER__ || sessionStorage.getItem(`t2_re_sso_${activeSlug}`));
+    } catch {
+      return Boolean((window as any).__TENANT_SSO_USER__);
+    }
+  });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && (window as any).__TENANT_SSO_USER__) {
+      setIsAdminLoggedIn(true);
+      if ((window as any).__TENANT_WANTS_ADMIN__ && (!window.location.hash || window.location.hash === '#/')) {
+        window.location.hash = '#/admin';
+      }
+    }
+  }, []);
 
   useEffect(() => {
     const browserLang = navigator.language;
@@ -98,8 +117,8 @@ const App: React.FC = () => {
     document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
   }, [language]);
 
-  const activeSlug = resolveRealEstateSlug();
-  const storagePrefix = `t2_re_${activeSlug}`;
+  const _tenantBrand = (typeof window !== 'undefined' && (window as any).__TENANT_BRAND__) || null;
+  void _tenantBrand;
 
   const [companySettings, setCompanySettings] = useState<CompanySettings>(() => {
     try {
@@ -164,7 +183,14 @@ const App: React.FC = () => {
         localStorage.setItem(`${storagePrefix}_bookings`, JSON.stringify(cloudBookings));
       }
       if (cloudSettings && cloudSettings.name) {
-        const merged = { ...DEFAULT_COMPANY_SETTINGS, ...cloudSettings };
+        const b = (typeof window !== 'undefined' && (window as any).__TENANT_BRAND__) || null;
+        const merged = {
+          ...DEFAULT_COMPANY_SETTINGS,
+          ...cloudSettings,
+          ...(b?.name ? { name: b.name } : {}),
+          ...(b?.phone ? { phone: b.phone } : {}),
+          ...(b?.logoUrl ? { logoUrl: b.logoUrl } : {}),
+        };
         setCompanySettings(merged);
         localStorage.setItem(`${storagePrefix}_settings`, JSON.stringify(merged));
       }
@@ -275,7 +301,11 @@ const App: React.FC = () => {
   };
 
   const loginAdmin = () => setIsAdminLoggedIn(true);
-  const logoutAdmin = () => setIsAdminLoggedIn(false);
+  const logoutAdmin = () => {
+    try { sessionStorage.removeItem(`t2_re_sso_${activeSlug}`); } catch {}
+    if (typeof window !== 'undefined') { (window as any).__TENANT_SSO_USER__ = null; }
+    setIsAdminLoggedIn(false);
+  };
 
   return (
     <AppContext.Provider value={{ 
