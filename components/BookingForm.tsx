@@ -23,7 +23,7 @@ export const BookingForm: React.FC<Props> = ({ property, onClose }) => {
     e.preventDefault();
     
     // 1. Save to Internal System (Admin Dashboard)
-    addBooking({
+    const bookingPayload = {
       propertyId: property.id,
       propertyTitle: property.title,
       customerName: formData.name,
@@ -32,11 +32,41 @@ export const BookingForm: React.FC<Props> = ({ property, onClose }) => {
       time: formData.time,
       status: BookingStatus.PENDING,
       createdAt: Date.now()
-    });
+    };
+    addBooking(bookingPayload);
 
-    // 2. Send via WhatsApp
-    // Using the requested number: +201030956097
-    const adminPhone = "201030956097"; 
+    // 1b. Non-blocking sync to T2OS CRM & WhatsApp Agent
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const tenantSlug = sp.get('tenant') || (window as any).__TENANT_BRAND__?.slug || '';
+      if (tenantSlug) {
+        fetch('https://t2os.app/api/webhooks/tenant-event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            event: 'booking_created',
+            brandId: tenantSlug,
+            tenantSlug,
+            source: 'nile_real_estate',
+            customerName: formData.name,
+            customerPhone: formData.phone,
+            serviceTitle: property.title,
+            date: formData.date,
+            time: formData.time,
+          }),
+        }).catch(() => {});
+      }
+    } catch {}
+
+    // 2. Send via active tenant WhatsApp ONLY (never leak to owner's hardcoded personal phone)
+    const rawTenantPhone = String(
+      (window as any).__TENANT_BRAND__?.whatsapp ||
+      (window as any).__TENANT_BRAND__?.phone ||
+      ''
+    ).replace(/\D/g, '');
+    const adminPhone = rawTenantPhone
+      ? (rawTenantPhone.startsWith('0') ? `2${rawTenantPhone}` : rawTenantPhone)
+      : '';
     
     const message = `*طلب حجز معاينة جديد* 🏠
     
@@ -48,11 +78,10 @@ export const BookingForm: React.FC<Props> = ({ property, onClose }) => {
 
 يرجى تأكيد الموعد.`;
 
-    // Encode the message for URL
-    const whatsappUrl = `https://wa.me/${adminPhone}?text=${encodeURIComponent(message)}`;
-    
-    // Open WhatsApp
-    window.open(whatsappUrl, '_blank');
+    if (adminPhone) {
+      const whatsappUrl = `https://wa.me/${adminPhone}?text=${encodeURIComponent(message)}`;
+      window.open(whatsappUrl, '_blank');
+    }
 
     setSubmitted(true);
   };
